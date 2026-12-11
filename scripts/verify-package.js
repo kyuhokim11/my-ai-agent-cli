@@ -18,6 +18,7 @@ try {
     assert.ok(packed.files.some((file) => file.path === 'lib/skills.js'));
     assert.ok(packed.files.some((file) => file.path === 'lib/adapters/claude.js'));
     assert.ok(packed.files.some((file) => file.path === 'lib/installation-plan.js'));
+    assert.ok(packed.files.some((file) => file.path === 'lib/claude-settings.js'));
     assert.ok(packed.files.some((file) => file.path === 'skill-sources.lock.json'));
     const tarball = path.join(root, path.basename(packed.filename));
     run(npmCli, ['install', tarball, '--ignore-scripts', '--no-audit', '--no-fund', '--registry=https://registry.npmjs.org/', '--fetch-retries=0', '--fetch-timeout=15000'], root);

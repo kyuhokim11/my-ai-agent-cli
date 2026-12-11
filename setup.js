@@ -13,6 +13,7 @@ const { buildManifest, status } = require('./lib/diagnostics');
 const { CONFIG_NAME, readJson, readConfiguration, resolveConfiguration } = require('./lib/configuration');
 const { SKILL_ROOTS, readManifest, skillPath, managedSkill, installConflicts, createInstallationPlan, conflictError } = require('./lib/installation-plan');
 const policies = require('./lib/policies');
+const { SETTINGS_PATH, ensureGitDenyRules } = require('./lib/claude-settings');
 const { parseArguments, HELP } = require('./lib/cli');
 const { releaseStatus } = require('./lib/release-status');
 
@@ -33,7 +34,7 @@ const PROJECT_RULE_TEMPLATE = `# Project Custom Rules
   이 파일은 이 프로젝트에 참여하는 팀원과 AI 에이전트가 공통으로 준수해야 할 프로젝트 전용 프롬프트 공간입니다.
 
   [특징]
-  1. Git에 커밋되어 팀원들과 공유되므로, 프로젝트의 기술 스택, 코딩 컨벤션, 아키텍처 원칙을 기록합니다.
+  1. Git에 커밋되어 팀원들과 공유되므로, 프로젝트의 기술 스택, 코딩 컨벤션, 아키텍처 원칙과 Git·배포 위임 정책을 기록합니다.
   2. ai-init 재실행이나 버전 업데이트 시에도 기존 내용이 절대 덮어써지지 않고 안전하게 보존됩니다.
   3. 확인된 프로젝트 정책으로 공통 기본값을 구체화합니다. 충돌하는 규칙은 출처·영향·권장안을 공유하고 사용자 피드백을 받아 해소합니다. 실행 환경의 상위 지침과 권한은 우회할 수 없습니다.
 -->
@@ -55,19 +56,24 @@ const PROJECT_RULE_TEMPLATE = `# Project Custom Rules
 
 ## 3. 프로젝트 공통 코딩 컨벤션
 - 네이밍 및 코드 스타일: (예: 함수형 컴포넌트 선호, 디렉터리 구조 등)
-- 라이브러리 추가 정책: 필요성·대안·영향을 계획에 포함하고, 설치는 승인된 계획이나 명시적 위임 범위에서 수행한다. 합의한 의존성을 바꾸면 먼저 피드백을 받는다.
+- 라이브러리 추가 정책: 공통 규칙(계획에 포함, 승인된 범위에서 설치)을 따르며 프로젝트 예외만 적는다: (예: 사내 레지스트리, 금지·필수 라이브러리)
 
 ## 4. 테스트 및 품질 기준
-- 변경의 영향·위험에 맞는 실제 검증을 수행한다. 기존 테스트를 활용하고 동작·회귀 위험을 확인할 가치가 있을 때 테스트를 추가한다.
 - 실제 타입체크·테스트·빌드·린트 명령: (패키지 설정에서 확인한 명령만 작성)
 - 동작·성능 확인 방법과 완료 기준: (실행 환경·측정 조건·요구사항별 기준)
-- 미실행·실패한 검증은 사유와 남은 확인을 보고하며, 자가 검토로 대체하지 않는다.
+
+## 5. Git·배포 위임 정책
+- 스테이징·커밋: (사용자 직접 / 에이전트 위임, 기본은 사용자 직접)
+- 푸시: (사용자 직접 / 에이전트 위임, 기본은 사용자 직접)
+- 푸시가 자동 배포를 일으키는 브랜치: (예: dev, main. 해당 브랜치의 푸시는 배포로 취급)
+- 사용자 검증 지점: (예: 로컬 개발 서버 확인 후 커밋, 스테이징 환경 확인 후 운영 배포)
+- 그 외 되돌리기 어려운 작업(원격 이력 변경·외부 전송·삭제·비용 발생): 기본 사용자 직접
 `;
 
 const LOCAL_RULE_TEMPLATE = `# Local / Personal Rules
 <!--
   [용도 및 목적]
-  이 파일은 개발자 개인의 취향, 작업 스타일 및 AI 답변 방식을 정의하는 개인 전용 프롬프트 공간입니다.
+  이 파일은 개발자 개인의 취향, 작업 스타일, AI 답변 방식과 에이전트 교정 기록을 담는 개인 전용 프롬프트 공간입니다.
 
   [특징]
   1. .gitignore에 자동 등록되어 Git에 커밋되지 않으므로 팀원에게 영향을 주지 않고 내 로컬 PC에서만 유지됩니다.
@@ -77,7 +83,6 @@ const LOCAL_RULE_TEMPLATE = `# Local / Personal Rules
 
 ## 1. 개인 작업 및 답변 스타일
 - 답변은 불필요한 미사여구를 생략하고 간결한 한국어로 핵심 위주로 보고할 것.
-- 복잡한 작업은 목표·영향·대안·검증 방법을 구체화하고, 계획을 바꾸는 판단이나 다른 의견은 먼저 공유해 피드백을 받은 뒤 진행할 것.
 
 ## 2. 개인 선호 작업 방식
 - 터미널 명령어 제안 시 선호하는 셸(예: PowerShell, bash 등) 환경에 맞출 것.
@@ -88,6 +93,9 @@ const LOCAL_RULE_TEMPLATE = `# Local / Personal Rules
 - 소스·외부 에셋·업무 문서 경로: (존재를 확인한 경로만 작성하고 자동 이동하지 않음)
 - Windows 네이티브·WSL2 사용 조건: (개인 환경에 해당하는 경우만 작성)
 - 환경 문제 기록: (증상·재현 조건·확인 방법·해결 결과의 원본 링크, 인증 정보 제외)
+
+## 4. 교정 기록
+- (날짜) (에이전트가 한 행동) → (내가 원한 방식) → (적용할 규칙 한 줄)
 `;
 
 function request(url, responseType = 'text', redirectCount = 0) {
@@ -614,6 +622,12 @@ async function synchronizeSkills(projectRoot, selectedEngines, projectType = 'ex
     if (!['new', 'existing'].includes(projectType)) throw new Error('프로젝트 유형: new 또는 existing');
     if (!['full', 'bundled'].includes(options.profile || 'full')) throw new Error('설치 프로필: full 또는 bundled');
     projectRoot = path.resolve(projectRoot);
+    if (options.denyGit && !expandEngines(selectedEngines).includes('claude')) throw new Error('--deny-git은 Claude Code를 포함한 구성에서만 사용합니다.');
+    const extraPaths = options.denyGit ? [SETTINGS_PATH] : [];
+    for (const relative of extraPaths) {
+        const file = path.join(projectRoot, relative);
+        if (pathExists(file) && fs.lstatSync(file).isSymbolicLink()) throw new Error(`설치 경로가 심볼릭 링크입니다. 대상 확인 후 실행하세요: ${relative}`);
+    }
     const previous = readManifest(projectRoot);
     const conflicts = installConflicts(projectRoot, previous);
     if (conflicts.length) {
@@ -625,8 +639,8 @@ async function synchronizeSkills(projectRoot, selectedEngines, projectType = 'ex
         const baseline = path.join(temporary, 'baseline'), staged = path.join(temporary, 'prepared');
         fs.mkdirSync(baseline);
         fs.mkdirSync(staged);
-        cloneInstallState(projectRoot, baseline);
-        cloneInstallState(baseline, staged);
+        cloneInstallState(projectRoot, baseline, extraPaths);
+        cloneInstallState(baseline, staged, extraPaths);
         const existingProfile = projectType === 'existing' ? inspectExistingProject(projectRoot) : null;
         const result = await install(staged, selectedEngines, projectType, { ...options, previous, existingProfile });
         const plan = createInstallationPlan(baseline, staged, result.resources, projectRoot);
@@ -715,6 +729,16 @@ async function install(projectRoot, selectedEngines, projectType, options) {
         if (path.dirname(derivedRoot) !== path.resolve(os.tmpdir())) throw new Error('파생본 폴더 경계 오류');
         fs.rmSync(derivedRoot, { recursive: true, force: true });
     }
+    let permissions = null;
+    if (options.denyGit) {
+        try {
+            permissions = ensureGitDenyRules(projectRoot);
+            resources.push(SETTINGS_PATH);
+            log(permissions.added.length ? `[권한] ${SETTINGS_PATH} permissions.deny에 추가: ${permissions.added.join(', ')}` : `[권한] ${SETTINGS_PATH}에 git commit·git push 차단 규칙이 이미 있습니다.`);
+        } catch (error) {
+            conflicts.push({ path: SETTINGS_PATH, message: `${error.message} permissions.deny를 추가하지 않았습니다. 파일을 확인한 뒤 다시 실행하세요.` });
+        }
+    }
     if (conflicts.length) throw conflictError(conflicts);
     for (const old of options.previous?.skills || []) {
         const relative = skillPath(old, options.previous.schemaVersion);
@@ -760,6 +784,7 @@ async function install(projectRoot, selectedEngines, projectType, options) {
         targetCount: skillTargets(selectedEngines).length,
         policyFiles: policyTargets.length,
         engines: expandEngines(selectedEngines),
+        ...(permissions ? { permissions } : {}),
         resources,
     };
 }
