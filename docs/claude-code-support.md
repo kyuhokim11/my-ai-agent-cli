@@ -57,7 +57,7 @@ gitignore의 ai-init 구간은 생성한 스킬 경로와 관리 인덱스만 �
 
 관리 스킬의 내용·추가 파일·소유권이나 관리 지침 구간이 변경됐으면 적용을 보류한다. 지침 구간 밖 사용자 내용과 project.md·local.md는 보존한다. 같은 이름의 사용자 스킬도 전체 적용 전에 충돌로 보고한다. dry-run은 ready: false와 conflicts를 제공하고 종료 코드 1을 반환한다.
 
-엔진 제외 시 이전 manifest가 소유권을 증명하는 스킬과 관리 구간만 정리한다. ai-init이 만든 지침 파일은 사용자 내용이 없을 때만 삭제한다. 생성 여부가 불명확하면 파일 자체는 보존한다. 사용자 settings·hooks·MCP·스킬은 건드리지 않는다.
+엔진 제외 시 이전 manifest가 소유권을 증명하는 스킬과 관리 구간만 정리한다. ai-init이 만든 지침 파일은 사용자 내용이 없을 때만 삭제한다. 생성 여부가 불명확하면 파일 자체는 보존한다. 사용자 settings·hooks·MCP·스킬은 건드리지 않는다. 예외는 `init --deny-git`으로 .claude/settings.json의 permissions.deny에 git commit·git push 접두어 규칙을 추가하는 경우뿐이며, 다른 키와 기존 규칙은 보존하고 JSON을 해석할 수 없으면 충돌로 보고한다.
 
 schema v1 manifest와 프로젝트 안의 관리 junction은 v2와 일반 파일로 이관한다. 더 오래된 설치처럼 스킬 무결성 기록 자체가 없으면 수정 여부를 판정할 수 없어 자동 교체하지 않는다. 해당 스킬을 프로젝트 밖에 별도 보관하고 해당 스킬 설치 폴더를 제거한 뒤 재설치하며, 사용자 변경은 별도 이름의 스킬로 옮긴다. 설치 폴더나 지침 파일 전체가 없으면 재설치로 복원할 수 있다. dry-run의 경로별 안내를 따른다.
 
@@ -84,9 +84,26 @@ schema v1 manifest와 프로젝트 안의 관리 junction은 v2와 일반 파일
 - 후속 실제 확인: 새 Claude 세션의 /context all, 자체 스킬 호출, 사용자 호출 전용 차단, 기존 행동 평가 시나리오.
 - 명령: npm test, npm run validate:skills, npm run test:network, npm run verify:package, git diff --check.
 
+## 외부 스킬 갱신과 설치 기록
+
+외부 스킬은 프로젝트 `ai-init.lock.json`의 commit/tree SHA로 고정한다. 최신 ref 반영은 설치와 분리해 준비하고, 잠금 diff와 스킬·스크립트·라이선스 변경을 검토한 뒤 적용한다. `--frozen`은 기존 잠금을 필수로 요구한다.
+
+```powershell
+node setup.js lock --root C:/dev/example --update --dry-run
+node setup.js lock --root C:/dev/example --update
+node setup.js init --root C:/dev/example --frozen
+```
+
+마지막으로 성공한 적용 버전과 시각은 `.ai-core/install-info.json`에 남는다. 설치 오류 시 관리 대상을 백업에서 복구하며, 복구도 실패하면 백업 위치를 출력한다. 강제 종료·전원 장애까지 보장하지 않는다. `status`의 해시는 설치 후 차이를 찾는 용도이며 서명 검증이 아니다.
+
+## Git 차단 옵션
+
+2026-12-11 추가. 지침은 커밋·푸시를 막는 장치가 아니다. `init --deny-git`은 Claude Code를 포함한 구성에서 `.claude/settings.json`의 `permissions.deny`에 `Bash(git commit *)`, `Bash(git push *)`를 추가한다. 구현은 `lib/claude-settings.js`이며 설치 계획·dry-run·적용 직전 검사·실패 복구 경로를 다른 설치 자원과 같이 탄다. 이미 같은 명령을 막는 접두어 규칙이 있으면 추가하지 않고, 기존 들여쓰기·줄바꿈과 다른 키를 보존한다. 옵션 없는 실행은 이 파일을 읽지도 쓰지도 않는다. `doctor`는 `.claude/settings.json`·`settings.local.json`의 규칙으로 두 명령의 차단 여부를 info로 보고하며, 해석할 수 없는 파일은 warning으로 표시한다. 접두어 규칙은 `git -C . push`, `sh -c` 같은 다른 형태의 호출을 막지 못하므로 더 강한 보장은 hooks·sandbox 설정으로 한다.
+
 ## 공식 근거
 
 - [지침·import·AGENTS.md](https://code.claude.com/docs/en/memory)
+- [권한 규칙과 평가 순서](https://code.claude.com/docs/en/permissions)
 - [Skills와 호출 제어](https://code.claude.com/docs/en/skills)
 - [설치](https://code.claude.com/docs/en/setup)
 - [설정](https://code.claude.com/docs/en/settings)

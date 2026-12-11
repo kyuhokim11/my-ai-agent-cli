@@ -6,8 +6,9 @@
 
 - Claude Code 지원 구조·작업별 커밋 메시지·검증: [Claude 지원 기록](claude-code-support.md). 아래 기존 릴리스 기록과 구분한다.
 
-- 다음 버전 구현·커밋·버전 계획: [v1.5.0-rc.1 계획](#v150-rc1-구현과-릴리스-계획)
-- 최근 공개 릴리스 결과: [v1.4.0 게시 확인](#v140-게시-확인)
+- 다음 버전 구현·커밋·버전 계획: [v1.6.0 계획](#v160-구현과-릴리스-계획)
+- 최근 공개 릴리스 결과: [v1.5.0 게시 확인](#v150-게시-확인)
+- 이전 RC 계획: [v1.5.0-rc.1 계획](#v150-rc1-구현과-릴리스-계획)
 - 커밋부터 게시까지 실행 순서: [릴리스 절차](#릴리스-절차)
 - Git과 npm을 맞춰야 하는 범위: [일치 기준](#git과-npm의-일치-기준)
 - 목적·분야별 적용 기준: [시스템 전략](system-strategy.md)
@@ -17,9 +18,99 @@
 
 README는 기능·설치·사용·업데이트 안내를 중심으로 유지한다. 특정 버전의 게시 여부·확인 날짜·로컬 배포 대기 상태는 넣지 않으며, 배포 이력과 검증 결과는 이 문서에 남긴다.
 
-코드·문서 수정과 검증은 에이전트가 준비한다. Git 스테이징·커밋·푸시·태그, npm 인증·게시, 패키지 삭제·접근 권한 변경과 운영 배포는 사용자가 직접 수행한다. 특정 단계만 일회성으로 맡길 수 있으며, 그 권한은 다음 단계로 이어지지 않는다. 에이전트는 목적·범위·대상 파일과 검증 방법을 먼저 제시한다.
+코드·문서 수정과 검증은 에이전트가 준비한다. Git 스테이징·커밋·푸시·태그, npm 인증·게시, 패키지 삭제·접근 권한 변경과 운영 배포는 사용자가 직접 수행한다. 특정 단계만 일회성으로 맡길 수 있으며, 그 권한은 다음 단계로 이어지지 않는다. 위임은 에이전트를 지목한 명시적 지시로만 성립하고, 맡긴 단계도 한 번에 하나씩 실행해 결과를 보고한다. 에이전트는 목적·범위·대상 파일과 검증 방법을 먼저 제시한다.
 
 npm 계정과 scope는 `jobbykim`, 저자는 `jobkim`, GitHub 소유자는 `kyuhokim11`이다. 비밀번호·토큰·2FA 코드와 복구 코드는 기록하지 않는다.
+
+## v1.6.0 구현과 릴리스 계획
+
+기록일: 2026-12-11, Asia/Seoul. 소스·package.json을 1.6.0으로 준비했고 미커밋이다. 커밋·태그·푸시·npm 게시는 사용자가 아래 순서로 직접 실행한다. 공개 1.5.0과 준비 중 1.6.0을 구분한다.
+
+### 배경
+
+2026-12-11 ai-init을 적용한 다른 프로젝트에서 에이전트가 “커밋과 배포를 각각 해서 배포 테스트를 해보자”를 위임으로 해석해 커밋 2개를 만들고 바로 푸시했다. 그 저장소는 개발 브랜치 푸시가 자동 배포를 일으켰고, 사용자가 로컬에서 결과를 확인하기 전에 원격에 반영됐다. 당시 세션에는 “명시적 요청 없이 커밋·푸시하지 않는다”는 에이전트 메모리가 있었으므로 자연어 규칙 하나로는 막히지 않는다는 실증이다. 이번 버전은 위임의 정의, 사용자 검증 관문, 단계 분리를 규칙에 넣고, Claude Code에는 지침이 아닌 권한 설정으로 막는 선택 옵션을 추가한다.
+
+### 항목별 변경
+
+| 순위 | 항목 | 변경 | 대상 |
+|---|---|---|---|
+| 1 | 위임 정의 | 에이전트를 지목한 지시만 위임, “~하자” 등은 계획 서술, 애매하면 질문. 프로젝트 기본값은 project.md 참조 | rules/core.md 계획과 실행 5 |
+| 2 | 변경 요청 범위 | 구현 요청에 스테이징·커밋·푸시·태그·게시·배포 미포함 명시 | rules/core.md 계획과 실행 2 |
+| 3 | 사용자 검증 관문 | 되돌리기 어려운 단계 전 사용자 확인 지점에서 정지, 확인 목적 작업은 단계마다 확인 | rules/core.md 검증과 보고 1 |
+| 4 | 위임 정책 템플릿 | project.md 5절 Git·배포 위임 정책 신설, core.md와 중복된 문장 정리 | setup.js PROJECT_RULE_TEMPLATE |
+| 5 | Claude 차단층 | 어댑터 지침에 permissions.deny 안내, `init --deny-git`, `doctor` info | lib/adapters/claude.js, lib/claude-settings.js, lib/cli.js, lib/diagnostics.js, lib/transaction.js, setup.js |
+| 6 | 단계 분리 | 되돌리기 어려운 단계는 하나씩 실행·연결 금지·중간 보고, 자동 배포 저장소의 푸시는 배포 | rules/core.md 계획과 실행 6 |
+| 7 | 정리 | local.md 4절 교정 기록 신설·중복 삭제, 교정 기록 제안 규칙, 수행 주체 구분 | setup.js LOCAL_RULE_TEMPLATE, rules/core.md 기록 6, 자체 스킬 |
+| 8 | README 간결화 | 핵심 규칙·시작하기·옵션 표 중심으로 181줄을 89줄로 줄임. 잠금 갱신·복구 상세는 설치 구조 문서로 이동 | README.md, docs/claude-code-support.md |
+
+판단 기준 1항의 지침 계층 설명을 스킬 참조로 줄이는 제안은 반영하지 않았다. 상시 지침에서 뺀 내용은 스킬을 호출하지 않는 세션에 전달되지 않기 때문이다. 필요하면 별도로 검토한다.
+
+### 커밋 계획
+
+사용자가 직접 실행한다. setup.js에 템플릿과 옵션 변경이 함께 있어 기능은 한 커밋으로 묶는다. 이 저장소의 관리 구간(AGENTS.md·GEMINI.md·CLAUDE.md)은 `node setup.js init --root . --json`으로 이미 재생성했으며 C1에 포함한다. `.agents/rules/jobkim.md`·`local.md`·`.ai-core/`는 Git 제외 대상이다.
+
+| 순서 | 메시지 | 대상 |
+|---|---|---|
+| C1 | feat: Git 위임 규칙과 Claude 커밋·푸시 차단 옵션 추가 | rules/core.md, bundled-skills/, setup.js, lib/, scripts/verify-package.js, test/deny-git.test.js, evals/cases.json, AGENTS.md, CLAUDE.md, GEMINI.md, .agents/rules/project.md |
+| C2 | docs: README 간결화와 위임 규칙 안내 정리 | README.md, docs/ |
+| C3 | chore: release 1.6.0 | package.json, package-lock.json |
+
+### 릴리스 실행 순서
+
+한 단계씩 실행하고 결과를 확인한 뒤 다음으로 간다. 실패하면 멈춘다.
+
+```powershell
+# 1. 커밋 (C1~C3 각각)
+git add rules/core.md bundled-skills setup.js lib scripts/verify-package.js test/deny-git.test.js evals/cases.json AGENTS.md CLAUDE.md GEMINI.md .agents/rules/project.md
+git diff --cached --stat
+git commit -m "feat: Git 위임 규칙과 Claude 커밋·푸시 차단 옵션 추가"
+git add README.md docs
+git commit -m "docs: README 간결화와 위임 규칙 안내 정리"
+git add package.json package-lock.json
+git commit -m "chore: release 1.6.0"
+git status --short          # 비어 있어야 함
+
+# 2. 최종 검증
+npm test
+npm run validate:skills
+npm publish --dry-run --registry=https://registry.npmjs.org/
+
+# 3. main 푸시와 CI 확인
+git push origin main        # GitHub Actions Test 통과 확인
+
+# 4. 태그와 npm 게시
+git tag -a v1.6.0 -m "release: v1.6.0"
+npm whoami --registry=https://registry.npmjs.org/
+npm view @jobbykim/ai-init@1.6.0 version --registry=https://registry.npmjs.org/   # E404여야 함
+npm publish --access public --registry=https://registry.npmjs.org/
+node setup.js release-status   # available-latest 확인
+
+# 5. 공개 패키지 확인 후 태그 푸시
+npx @jobbykim/ai-init@1.6.0 init --root C:/dev/test-project --type existing --engine claude --profile bundled --deny-git
+npx @jobbykim/ai-init@1.6.0 doctor --root C:/dev/test-project
+git push origin v1.6.0
+```
+
+v1.5.0은 게시됐지만 로컬 태그가 없다. 필요하면 게시 커밋에 사후 태그를 만든다: `git tag -a v1.5.0 73ac11a -m "release: v1.5.0"`, `git push origin v1.5.0`.
+
+### 버전
+
+규칙·템플릿·CLI 옵션 추가는 하위 호환이므로 minor인 1.6.0으로 정했다. 설치 명령·파일 경로·구성 형식은 유지한다. 에이전트 기본 행동이 바뀌므로 기존 프로젝트는 재실행 뒤 project.md 5절을 채우고, 커밋·푸시를 맡기지 않는 Claude 프로젝트는 `--deny-git`을 검토한다.
+
+### 검증 결과와 남은 확인
+
+- Windows / Node 22.22.2 / npm 10.9.7: `npm test` 88개 통과(기준 79개와 `test/deny-git.test.js` 9개). 옵션 파싱, 접두어 규칙 판정, Claude 없는 구성 거부, settings.json 생성·병합·들여쓰기 보존·재실행 무변경, 잘못된 JSON의 충돌·무적용, doctor 안내, 저장 구성에 미기록, 템플릿·규칙 문구를 포함한다.
+- `npm run validate:skills`, `node setup.js validate --engine claude`, `git diff --check` 통과.
+- `npm run verify:package` 통과(버전 1.6.0): 패키지 파일 30개(새 `lib/claude-settings.js` 포함), 전체 제품 bundled 설치·재설치·doctor·사용자 파일 보존.
+- 이 저장소 관리 구간을 1.6.0 소스로 재생성했다(스킬 53개, 정책 4개, 충돌 없음). 이후 `doctor` healthy, 설치 버전 1.6.0.
+- README 간결화 후 테스트·검증을 다시 실행해 같은 결과를 확인했다.
+- 이 저장소 대상 실제 네트워크 full 프로필 dry-run 통과: 스킬 53개, 정책 4개, 변경 자원 10개(관리 구간 4개와 `.ai-core` 기록), 충돌 없음, 대상 무변경. `--deny-git` dry-run은 `.claude/settings.json` 추가를 계획에 표시하고 파일을 만들지 않았다.
+- `release-status`로 1.5.0이 latest임을 확인했다. 로컬 v1.5.0 태그는 없다.
+- 미수행: 커밋·푸시·태그·npm 게시, macOS/Linux·Node 24/26 CI, 실제 Claude Code 세션에서 deny 규칙이 commit·push를 막는지와 새 규칙에 따른 에이전트 행동 평가(`evals/cases.json`의 `ambiguous-delegation`, `delegated-irreversible-steps`). 설치 테스트 통과를 행동 개선의 증거로 취급하지 않는다.
+
+## v1.5.0 게시 확인
+
+확인일: 2026-12-11, Asia/Seoul. `node setup.js release-status`로 공개 버전과 latest가 1.5.0임을 확인했다. gitHead는 73ac11a15a7cbb76df22bb911495ba0b1591ce94(`chore: 저장소에 AI 개발 설정 추가`), 게시 시각은 2026-11-20T06:46:38Z다. 로컬 저장소에 v1.5.0 태그는 없으며 원격 태그는 확인하지 않았다. 릴리스 절차의 태그·사후 기록 단계는 사용자가 확인한다.
 
 ## v1.5.0-rc.1 구현과 릴리스 계획
 
